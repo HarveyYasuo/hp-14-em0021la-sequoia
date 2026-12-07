@@ -1,0 +1,187 @@
+diff --git a/Modules/CPU/main.swift b/Modules/CPU/main.swift
+index 6e6e7a7..340bf67 100644
+--- a/Modules/CPU/main.swift
++++ b/Modules/CPU/main.swift
+@@ -35,6 +35,16 @@ public struct CPU_Frequency: Codable {
+     var eCore: Double? = nil
+     var pCore: Double? = nil
+     var sCore: Double? = nil
++    var mendocinoCoverage: Int? = nil
++    var mendocinoDeadline: Double? = nil
++    var mendocino: Bool? = nil
++    var mendocinoDisplay: String? {
++        guard self.mendocino == true else { return nil }
++        guard let value = self.value, let count = self.mendocinoCoverage,
++              let deadline = self.mendocinoDeadline, Date().timeIntervalSince1970 <= deadline,
++              FileManager.default.fileExists(atPath: "/private/var/run/com.hkvm.mendocino-telemetry/cpu-frequency.json") else { return "—" }
++        return "\(Int(value.rounded())) MHz · APERF \(count)/8"
++    }
+ }
+ 
+ public struct CPU_Limit: Codable {
+@@ -64,7 +74,7 @@ public class CPU: Module {
+     private var loadReader: LoadReader? = nil
+     private var processReader: ProcessReader? = nil
+     private var temperatureReader: TemperatureReader? = nil
+-    private var frequencyReader: FrequencyReader? = nil
++    private var frequencyReader: Reader_p? = nil
+     private var limitReader: LimitReader? = nil
+     private var averageLoadReader: AverageLoadReader? = nil
+     
+@@ -159,6 +169,12 @@ public class CPU: Module {
+         self.limitReader = LimitReader(.CPU, popup: true) { [weak self] value in
+             self?.popupView.limitCallback(value)
+         }
++        self.frequencyReader = MendocinoFrequencyReader(.CPU, popup: true, preview: true) { [weak self] _ in
++            // DB stores only the reader tick, never a frequency from an older boot.
++            let value = MendocinoFrequencyCache.read()
++            self?.popupView.frequencyCallback(value)
++            self?.previewView.frequencyCallback(value)
++        }
+         #else
+         self.frequencyReader = FrequencyReader(.CPU) { [weak self] value in
+             self?.popupView.frequencyCallback(value)
+diff --git a/Modules/CPU/popup.swift b/Modules/CPU/popup.swift
+index 893a4d2..e973d97 100644
+--- a/Modules/CPU/popup.swift
++++ b/Modules/CPU/popup.swift
+@@ -337,7 +337,7 @@ internal class Popup: PopupWrapper {
+         return view
+     }
+     
+-    private func initFrequency() -> NSView {
++    private func initFrequency(mendocino: Bool) -> NSView {
+         let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.frequencyHeight))
+         view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
+         let separator = separatorView(localizedString("Frequency"), origin: NSPoint(x: 0, y: self.frequencyHeight-Constants.Popup.separatorHeight), width: self.frame.width)
+@@ -345,7 +345,8 @@ internal class Popup: PopupWrapper {
+         container.orientation = .vertical
+         container.spacing = 0
+         
+-        self.coresFreqField = popupRow(container, title: "\(localizedString("All cores")):", value: "").1
++        let frequencyTitle = mendocino ? "Effective frequency:" : "\(localizedString("All cores")):"
++        self.coresFreqField = popupRow(container, title: frequencyTitle, value: "").1
+         
+         if isARM {
+             if SystemKit.shared.device.info.cpu?.eCores != nil {
+@@ -476,15 +477,15 @@ internal class Popup: PopupWrapper {
+     }
+     
+     private func renderFrequency(_ value: CPU_Frequency?) {
+-        self.frequencyField?.stringValue = value?.value.map { "\(($0/1000).rounded(toPlaces: 2)) GHz" } ?? "—"
++        self.frequencyField?.stringValue = value?.mendocinoDisplay ?? value?.value.map { "\(($0/1000).rounded(toPlaces: 2)) GHz" } ?? "—"
+         
+         if self.coresFreqField == nil {
+             guard let value, value.value != nil || value.eCore != nil || value.pCore != nil || value.sCore != nil else { return }
+-            self.addSection(self.initFrequency(), at: 3)
++            self.addSection(self.initFrequency(mendocino: value.mendocino == true), at: 3)
+             self.resizeToFitContent()
+         }
+         
+-        self.coresFreqField?.stringValue = value?.value.map { "\(Int($0)) MHz" } ?? "—"
++        self.coresFreqField?.stringValue = value?.mendocinoDisplay ?? value?.value.map { "\(Int($0)) MHz" } ?? "—"
+         self.eCoresFreqField?.stringValue = value?.eCore.map { "\(Int($0)) MHz" } ?? "—"
+         self.pCoresFreqField?.stringValue = value?.pCore.map { "\(Int($0)) MHz" } ?? "—"
+         self.sCoresFreqField?.stringValue = value?.sCore.map { "\(Int($0)) MHz" } ?? "—"
+diff --git a/Modules/CPU/preview.swift b/Modules/CPU/preview.swift
+index 2e079f7..113ff67 100644
+--- a/Modules/CPU/preview.swift
++++ b/Modules/CPU/preview.swift
+@@ -307,7 +307,11 @@ internal class Preview: PreviewWrapper {
+         view.distribution = .fillEqually
+         view.spacing = 2
+         
++        #if arch(x86_64)
++        self.coresFreqField = previewRow(view, title: "Effective frequency:", value: "")
++        #else
+         self.coresFreqField = previewRow(view, title: "\(localizedString("All cores")):", value: "")
++        #endif
+         
+         if isARM {
+             if SystemKit.shared.device.info.cpu?.eCores != nil {
+@@ -443,7 +447,9 @@ internal class Preview: PreviewWrapper {
+     
+     private func renderFrequency(_ value: CPU_Frequency) {
+         if (self.window?.isVisible ?? false) || !self.initializedFrequency {
+-            if let v = value.value {
++            if let text = value.mendocinoDisplay {
++                self.coresFreqField?.stringValue = text
++            } else if let v = value.value {
+                 self.coresFreqField?.stringValue = "\(Int(v)) MHz"
+             }
+             if let v = value.eCore {
+diff --git a/Modules/CPU/readers.swift b/Modules/CPU/readers.swift
+index 2f73230..7f18d58 100644
+--- a/Modules/CPU/readers.swift
++++ b/Modules/CPU/readers.swift
+@@ -307,6 +307,70 @@ public class TemperatureReader: Reader<Double> {
+ }
+ 
+ // inspired by https://github.com/shank03/StatsBar/blob/e175aa71c914ce882ce2e90163f3eb18262a8e25/StatsBar/Service/IOReport.swift
++#if arch(x86_64)
++internal class MendocinoFrequencyReader: Reader<Bool> {
++    override func setup() {
++        self.defaultInterval = 5
++    }
++
++    override func read() {
++        self.callback(true)
++    }
++}
++
++internal enum MendocinoFrequencyCache {
++    private static let path = "/private/var/run/com.hkvm.mendocino-telemetry/cpu-frequency.json"
++
++    private struct Snapshot: Decodable {
++        struct Thread: Decodable {
++            let cpu: Int
++            let status: String
++            let effective_mhz: Double?
++            let sampled_at_unix_s: Double?
++        }
++
++        let schema: Int
++        let captured_at_unix_s: Double
++        let covered: Int
++        let expected: Int
++        let interrupted: Bool
++        let cpus: [Thread]
++    }
++
++    static func read() -> CPU_Frequency {
++        let unavailable = CPU_Frequency(mendocino: true)
++        guard let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: self.path)) else { return unavailable }
++        defer { try? file.close() }
++        guard let data = try? file.read(upToCount: 32_769), data.count <= 32_768,
++              let sample = try? JSONDecoder().decode(Snapshot.self, from: data),
++              sample.schema == 1, sample.expected == 8, !sample.interrupted,
++              sample.cpus.count == sample.expected,
++              Set(sample.cpus.map(\.cpu)) == Set(0..<sample.expected) else { return unavailable }
++
++        var boot = timeval()
++        var size = MemoryLayout<timeval>.size
++        guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0 else { return unavailable }
++        let bootTime = Double(boot.tv_sec) + Double(boot.tv_usec) / 1_000_000
++        let now = Date().timeIntervalSince1970
++        guard sample.captured_at_unix_s >= bootTime,
++              (0...30).contains(now - sample.captured_at_unix_s) else { return unavailable }
++
++        var effective: [Double] = []
++        var oldest = sample.captured_at_unix_s
++        for thread in sample.cpus where thread.status == "ok" {
++            guard let mhz = thread.effective_mhz, (0...10_000).contains(mhz),
++                  let at = thread.sampled_at_unix_s, at >= bootTime, at <= sample.captured_at_unix_s,
++                  (0...30).contains(now - at) else { return unavailable }
++            effective.append(mhz)
++            oldest = min(oldest, at)
++        }
++        guard !effective.isEmpty, effective.count == sample.covered else { return unavailable }
++        return CPU_Frequency(value: effective.reduce(0, +) / Double(effective.count),
++                             mendocinoCoverage: effective.count, mendocinoDeadline: oldest + 30, mendocino: true)
++    }
++}
++#endif
++
+ public class FrequencyReader: Reader<CPU_Frequency> {
+     private var eCoreFreqs: [Int32] = []
+     private var pCoreFreqs: [Int32] = []

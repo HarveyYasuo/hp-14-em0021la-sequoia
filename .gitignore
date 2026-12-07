@@ -1,0 +1,15 @@
+.DS_Store
+*.log
+
+# Assembled output and local dependencies (never commit these)
+dist/
+local/apple/*.kext/
+local/apple/*.kext
+local/vbios/*.rom
+local/vbios/*.bin
+local/vbios/VFCT*
+!local/apple/.gitkeep
+!local/vbios/.gitkeep
+
+# Real SMBIOS values must stay out of the repository
+*.private.plist
