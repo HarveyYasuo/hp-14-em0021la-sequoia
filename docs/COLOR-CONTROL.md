@@ -129,8 +129,11 @@ aabd3ae2b26c02001de91c036c6017d111acb3868d46f872bf061a6cef18b0db  before.png
 aabd3ae2b26c02001de91c036c6017d111acb3868d46f872bf061a6cef18b0db  after.png
 ```
 
-Idénticas. `screencapture` lee el framebuffer compuesto, no la señal que sale
-por eDP. Por tanto:
+Idénticas. `screencapture` no captura la LUT. En este equipo, además, la
+captura no incluyó el contenido de las ventanas (solo el fondo y la barra de
+menús), lo que indica que lee un framebuffer distinto de la composición viva
+(probablemente el GOP que usa RembrandtGfx). En cualquier caso, no sirve para
+verificar el ajuste. Por tanto:
 
 - **las capturas no sirven para verificar el ajuste**;
 - **no se debe concluir que el ajuste no se aplica**;
@@ -283,7 +286,7 @@ honesto; un slider que no cambia nada sería una simulación.
 | Safari (contenido y UI) | **Sí** | Composición + LUT posterior |
 | Vídeo (QuickTime, navegador) | **Sí** | Misma salida; el códec no importa |
 | Roblox / apps Metal | **Sí, esperado** | El compositor entrega el *drawable* a la misma salida; falta confirmación visual del usuario |
-| Capturas (`screencapture`) | **No** | Capturan antes de la LUT; hashes idénticos |
+| Capturas (`screencapture`) | **No** | No capturan la LUT; en este equipo tampoco las ventanas (solo fondo y barra de menús; hashes idénticos) |
 | Apps con ColorSync | **Sí** (además de su gestión) | La LUT se aplica después de su conversión |
 | Monitor externo HDMI/DP | **No probado** | El prototipo usa `CGMainDisplayID()`; el eDP es el principal |
 | HDR | **No probado** | La ruta HDR/metadata puede cambiar el *pipe* |

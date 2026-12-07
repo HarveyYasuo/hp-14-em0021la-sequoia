@@ -30,8 +30,10 @@ implementados**. No se simulan: la app los muestra deshabilitados y el CLI
 informa `saturationApplied: false` y `hueApplied: false`.
 
 La LUT se aplica después del compositor y del CSC del *display pipe*. Afecta a
-toda la salida física del panel, incluidas apps Metal. `screencapture` captura
-antes de la LUT, por lo que las capturas **no** muestran el ajuste.
+toda la salida física del panel, incluidas apps Metal. `screencapture` no
+captura la LUT y, en este equipo, tampoco capturó el contenido de las ventanas
+(solo fondo y barra de menús). Por eso las capturas **no** son una prueba
+válida del contenido: la verificación es visual.
 
 ---
 
