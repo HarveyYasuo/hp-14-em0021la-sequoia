@@ -301,7 +301,7 @@ do {
         }
 
     case "enable":
-        let profile = store.loadState().activeProfile ?? .adrenalin
+        let profile = store.loadState().activeProfile ?? .neutral
         let result = try engine.apply(profile)
         if !options.quiet {
             emit("Activado: \(result.profile.name) · \(result.profile.summary)")

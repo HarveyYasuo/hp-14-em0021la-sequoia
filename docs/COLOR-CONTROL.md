@@ -280,6 +280,11 @@ honesto; un slider que no cambia nada sería una simulación.
 
 ## 6. Cobertura real
 
+El mecanismo de **mayor cobertura es la LUT gamma de display**: se aplica a la
+salida física completa después del compositor. ColorSync/ICC solo cubre las
+apps que gestionan color; una superposición de ventana no cubre juegos a
+pantalla completa ni el cursor. Por eso la Fase 1 usa la LUT.
+
 | Superficie | ¿Afectada por la LUT? | Evidencia / razonamiento |
 | --- | --- | --- |
 | Finder / escritorio | **Sí** | Es la salida del display |
@@ -336,6 +341,10 @@ que esas direcciones sean seguras de escribir desde macOS sin validar:
 - interacción con el CSC que Apple ya programa para RGB/YCbCr;
 - *power gating* y DMUB;
 - re-programación en cada *modeset*, suspensión o reset de GPU.
+
+La tabla de remapeo que usa RembrandtGfx no incluye registros `3DLUT` /
+`MPC_3DLUT`; no se asume que Mendocino los exponga. Si existieran, serían otra
+vía para saturación/matiz, pero requerirían la misma validación.
 
 ### 7.3 Por qué no se hace ahora
 
