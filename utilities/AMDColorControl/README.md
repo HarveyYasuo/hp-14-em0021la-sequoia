@@ -35,6 +35,24 @@ captura la LUT y, en este equipo, tampoco capturó el contenido de las ventanas
 (solo fondo y barra de menús). Por eso las capturas **no** son una prueba
 válida del contenido: la verificación es visual.
 
+### Fase 2 (CSC)
+
+La investigación de la matriz CSC está cerrada sin implementación:
+
+- Mendocino es DCN 3.1.6 y los registros `MPC_OUT0_CSC_*` coinciden con 3.1.2.
+- Apple tiene una ruta interna de color matrix, pero
+  `IOAccelDisplayPipeUserClient2::setPipeIndex` exige el entitlement privado
+  `com.apple.private.hid.client.event-monitor` y acceso exclusivo al pipe.
+- En esta máquina el intento devuelve `0xe00002c5`
+  (`kIOReturnExclusiveAccess`).
+- No hay API pública ni SPI de CoreGraphics/SkyLight para una matriz de
+  display.
+- La única vía restante es un cambio en RembrandtGfx con MMIO validado; no se
+  ha hecho.
+
+Informe completo:
+[`../../docs/COLOR-CONTROL-PHASE2.md`](../../docs/COLOR-CONTROL-PHASE2.md).
+
 ---
 
 ## Requisitos

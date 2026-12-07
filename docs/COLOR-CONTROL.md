@@ -346,12 +346,30 @@ La tabla de remapeo que usa RembrandtGfx no incluye registros `3DLUT` /
 `MPC_3DLUT`; no se asume que Mendocino los exponga. Si existieran, serían otra
 vía para saturación/matiz, pero requerirían la misma validación.
 
-### 7.3 Por qué no se hace ahora
+### 7.3 Resultado de la investigación (2026-12-07)
+
+El informe completo está en
+[`COLOR-CONTROL-PHASE2.md`](COLOR-CONTROL-PHASE2.md). Resumen:
+
+- Mendocino es DCN 3.1.6; los 14 registros MPC/CSC tienen los mismos offsets
+  que 3.1.2 (`0x95a0`–`0x95ad`) y los mismos campos de bits.
+- Los coeficientes son S2.13, 12 valores en 6 registros, matriz 3×4 por filas.
+- Apple tiene una ruta interna completa: transacción de color matrix de
+  `IOAccelDisplayPipe` → `AmdFbPresenter` → DAL → `mpc3_set_output_csc`.
+- Esa ruta **no es accesible desde una app normal**:
+  `IOAccelDisplayPipeUserClient2::setPipeIndex` exige el entitlement privado
+  `com.apple.private.hid.client.event-monitor` y acceso exclusivo al pipe.
+  En esta máquina devuelve `0xe00002c5` (`kIOReturnExclusiveAccess`).
+- No existe `CGSetDisplayTransferByMatrix`, ni una SPI de SkyLight, ni un
+  atributo AGDC de color matrix. El mutador del display tool está deshabilitado.
+- No se ha leído el CSC real del eDP ni se ha escrito MMIO.
+
+### 7.4 Por qué no se hace ahora
 
 1. Escribir MMIO desde un kext sin validar puede dejar el panel en negro o
    provocar un reset del *display pipe*.
-2. Apple reescribe el CSC en cada *modeset*; habría que engancharse a la ruta
-   de commit o reaplicar después, con riesgo de *race*.
+2. Apple puede reescribir el CSC en cada *modeset*; habría que engancharse a la
+   ruta de commit o reaplicar después, con riesgo de *race*.
 3. El CSC de salida se usa también para YCbCr/RGB y profundidad; pisarlo
    puede romper HDMI, HDR o el color de arranque.
 4. No hay una API pública que lo exponga; el prototipo de Fase 1 ya cubre
@@ -359,8 +377,10 @@ vía para saturación/matiz, pero requerirían la misma validación.
 5. La saturación/matiz son la única función que falta; el coste/riesgo no
    está justificado sin una prueba en hardware y una ruta de recuperación.
 
-**Conclusión:** la Fase 2 es técnicamente posible, pero no está implementada
-ni validada. No se debe presentar como disponible.
+**Conclusión:** la Fase 2 es técnicamente posible solo por la vía del kext,
+pero no está implementada ni validada. No se debe presentar como disponible.
+El siguiente paso seguro es una lectura read-only del CSC en el eDP (fase K0
+del informe), no una escritura.
 
 ---
 
